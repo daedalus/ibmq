@@ -16,19 +16,25 @@ import random
 from fractions import Fraction
 
 import numpy as np
-from qiskit import QuantumCircuit, transpile
+from qiskit import QuantumCircuit
 from qiskit.circuit.library import QFTGate, UnitaryGate
 from qiskit_aer import AerSimulator
 
 
-def modmul_gate(a: int, N: int, n: int, power: int) -> UnitaryGate:
-    """Gate for |y> -> |a^(2^power) * y mod N> on n qubits (identity for y >= N)."""
+def controlled_modmul_gate(a: int, N: int, n: int, power: int) -> UnitaryGate:
+    """Controlled |y> -> |a^(2^power) * y mod N> on 1 + n qubits (identity for y >= N).
+
+    Built directly as a permutation matrix so the simulator applies it natively,
+    instead of letting .control() synthesize it into thousands of basic gates.
+    Qubit 0 (least significant) is the control; qubits 1..n hold y.
+    """
     factor = pow(a, 2**power, N)
-    dim = 2**n
+    dim = 2 ** (n + 1)
     U = np.zeros((dim, dim))
-    for y in range(dim):
-        U[(factor * y) % N if y < N else y, y] = 1
-    return UnitaryGate(U, label=f"{a}^{2**power} mod {N}")
+    for y in range(2**n):
+        U[2 * y, 2 * y] = 1                                   # control = 0
+        U[2 * ((factor * y) % N if y < N else y) + 1, 2 * y + 1] = 1  # control = 1
+    return UnitaryGate(U, label=f"c-{a}^{2**power} mod {N}", check_input=False)
 
 
 def order_finding_circuit(a: int, N: int) -> QuantumCircuit:
@@ -38,8 +44,8 @@ def order_finding_circuit(a: int, N: int) -> QuantumCircuit:
     qc.h(range(t))
     qc.x(t)                     # work register starts in |1>
     for j in range(t):
-        qc.append(modmul_gate(a, N, n, j).control(1), [j] + list(range(t, t + n)))
-    qc.append(QFTGate(t).inverse(), range(t))
+        qc.append(controlled_modmul_gate(a, N, n, j), [j] + list(range(t, t + n)))
+    qc.compose(QFTGate(t).definition.inverse(), qubits=range(t), inplace=True)
     qc.measure(range(t), range(t))
     return qc
 
@@ -47,7 +53,7 @@ def order_finding_circuit(a: int, N: int) -> QuantumCircuit:
 def find_order(a: int, N: int, sim: AerSimulator, shots: int = 1024):
     qc = order_finding_circuit(a, N)
     t = qc.num_clbits
-    counts = sim.run(transpile(qc, sim), shots=shots).result().get_counts()
+    counts = sim.run(qc, shots=shots).result().get_counts()
     print(f"  Measured phases (top 8 of {len(counts)}):")
     candidates = {}
     for i, (bits, c) in enumerate(sorted(counts.items(), key=lambda kv: -kv[1])):
