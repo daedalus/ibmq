@@ -26,3 +26,16 @@ Measured on a 4-core, 15 GB machine with base a = 2 and 1024 shots:
 
 The remaining limit is the dense 2^(n+1) x 2^(n+1) matrix used for each
 controlled modular multiplication: its memory grows 4x per extra bit of N.
+
+## Real hardware (IBM Quantum)
+
+`hardware_shor15.py` runs N=15, a=7 on an IBM backend using a compact
+controlled-swap circuit (76 two-qubit gates after compilation, against
+650-860 for the generic circuits in `shor.py`). Set `IBM_QUANTUM_TOKEN` in
+the environment; never commit it.
+
+```
+python hardware_shor15.py --sim       # ideal simulation only
+python hardware_shor15.py             # submit to the least-busy backend
+python hardware_shor15.py --job ID    # fetch results of a submitted job
+```
