@@ -60,3 +60,27 @@ gcd(4 - 1, 15) = 3, gcd(4 + 1, 15) = 5: **15 = 3 x 5**.
 The circuit relies on knowing in advance how multiplying by 7 and 4 mod 15
 permutes the work qubits, as do all small hardware demonstrations of Shor's
 algorithm.
+
+### N = 21 on ibm_kingston (December 2026)
+
+`hardware_shor21.py` uses base a = 4. Multiplying by 4 mod 21 only cycles
+1 -> 4 -> 16, so 2 work qubits hold the cycle position and each controlled
+multiplication is a controlled 3-cycle: 35 two-qubit gates after compilation.
+(For comparison, the generic circuit for 21 compiles to about 16,000.)
+
+| Measured | Phase | Order from it | Hardware | Ideal simulator |
+|----------|-------|---------------|----------|-----------------|
+| 000      | 0     | -             | 31.9%    | 34.3%           |
+| 101      | 5/8   | 3             | 24.3%    | 23.2%           |
+| 011      | 3/8   | 3             | 19.5%    | 23.6%           |
+| 110      | 3/4   | -             | 6.9%     | 6.5%            |
+| 010      | 1/4   | -             | 6.6%     | 6.0%            |
+| 100      | 1/2   | -             | 4.3%     | 3.7%            |
+| 111      | 7/8   | -             | 4.3%     | 1.2%            |
+| 001      | 1/8   | -             | 2.2%     | 1.5%            |
+
+43.8% of shots revealed r = 3 (ideal 47.2%, uniform noise 25%). The phases
+k/3 are not exact in 3 binary digits, so the ideal distribution is spread
+out and r is read from continued-fraction convergents (3/8 -> 1/3, 5/8 -> 2/3).
+Since r = 3 is odd and 4 = 2^2, the order of 2 is 6, and 2^3 = 8 gives
+gcd(7, 21) = 7, gcd(9, 21) = 3: **21 = 3 x 7**.
