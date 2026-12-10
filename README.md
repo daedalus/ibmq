@@ -110,6 +110,16 @@ All runs: 4096 shots on ibm_kingston, empty queue, 3-9 s of hardware time each.
 | 134 | 2^134 - 1 (41) | 143 | 53,559         | 1.9% (7.5% / 2.0%), odd part 67   | none        | failed: noise only |
 | 144 | 2^144 - 1 (44) | 156 | 81,824         | 0.1% (8.0% / 0.3%)                | none        | failed: noise only |
 
+**Control check (added later).** The sigma values in this table compare with
+*uniform* noise, which turned out to be unsafe on this device (see the N = 21
+false alarm below). For m = 128 a control circuit with base 4 (order 64, same
+construction, 32,894 two-qubit gates) was run **in the same job** as the real
+base-2 circuit (job `dcdetedorb1c738sbu20`, 8,192 shots each). The control's
+ideal share of r = 128 outcomes is 0%, yet hardware bias gives it 28.8%; the real
+circuit gives 34.9%. Real vs control: **+8.4 sigma** (an earlier unpaired control,
+run hours apart, gave +5.0 sigma). So the 14.4 sigma against uniform noise was
+inflated by bias, but the result survives the control.
+
 **Largest number factored: 2^128 - 1 = 340282366920938463463374607431768211455
 = 18446744073709551615 x 18446744073709551617**, on 136 of the chip's 156 qubits.
 m = 256 would need 265 qubits. When m is not a power of two the phases k/m are

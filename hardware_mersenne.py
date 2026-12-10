@@ -46,13 +46,15 @@ def c_rotate(qc: QuantumCircuit, ctrl: int, w: list[int], s: int) -> None:
             cur[p], cur[q] = cur[q], cur[p]
 
 
-def circuit(m: int, t: int) -> QuantumCircuit:
+def circuit(m: int, t: int, k: int = 1) -> QuantumCircuit:
+    """QPE for multiplication by a = 2^k mod 2^m - 1 (k = 1: the real run; other k:
+    control runs with the same construction but a different order)."""
     qc = QuantumCircuit(t + m, t)
     w = list(range(t, t + m))
     qc.h(range(t))
     qc.x(w[0])                           # work register = |1>
     for j in range(t):
-        c_rotate(qc, j, w, 2**j)
+        c_rotate(qc, j, w, k * 2**j)
     qc.compose(QFTGate(t).definition.inverse(), qubits=range(t), inplace=True)
     qc.measure(range(t), range(t))
     return qc
