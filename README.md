@@ -202,3 +202,41 @@ A 4.4x reduction is not enough: N = 15 was already noisy at 922. (Base 17 would
 also have failed the last step, as 17^3 = -1 mod 21, so a full run would have
 needed yet another base.) Without shortcuts, **15 remains the limit** on this
 hardware.
+
+## New levers for random semiprimes, and a false alarm caught by a control
+
+Further ideas tried on N = 21, still without shortcuts (`hardware_random.py`
+flags `--known-input --lcm --check`, `modmul_synth.sat_optimize_modmul`):
+
+* **Known input.** The work register starts in |1>, so the first controlled
+  multiplication only has to map |1> -> |a^(2^j) mod N>: a few CNOTs.
+* **Combining shots (lcm of denominators)** allows fewer counting qubits. Caveat
+  found: for r = 6, t = 3 gives the needed denominator 3 exactly as often as pure
+  noise (25.0% vs 25.0%), so t = 5 is the honest minimum.
+* **Invariant checks (error detection).** Also measure the scratch qubits (must
+  be 0) and the work register (must hold a unit mod N) and discard violating
+  shots. Uses no knowledge of the order or factors.
+* **SAT-optimal synthesis** (z3) of each modular multiplication, started from the
+  best search result. With a 2-minute limit per query it found nothing cheaper
+  for N = 21 (606, 420 and 512 CZ for the factors 19, 4 and 16).
+
+Result: random base 19 (t = 5, 3,810 two-qubit gates, 20,000 shots). The invariant
+checks rejected 76.5% of shots. Against *uniform* noise, the denominator 6 that
+gives r = 6 stood 9.6 sigma high without the checks (4.0 sigma with them), and the
+script would have printed 21 = 3 x 7. But denominator 8 was also far above noise
+although ideal gives it only 3.1%, so the noise is biased. A **control run**
+(base 4, order 3, same construction, 3,346 gates) settles it:
+
+| Denominator 6 share (after checks) | base 19 (order 6) | control base 4 (order 3) |
+|---|---|---|
+| hardware | 7.7% | **7.5%** |
+| ideal | 22.8% | 0.2% |
+
+The control shows the same excess, so the "signal" was hardware bias, **not**
+factoring. Comparing with uniform noise is not a safe test on this device.
+
+The earlier N = 15 random-base result (base 11, order 2) was re-checked the same
+way with a control (base 7, order 4, job `dcdelp0m0k8s738l0mcg`): each circuit
+shows an excess of its *own* predicted outcomes (00000000 / 10000000 for base 11,
++13.1 and +9.8 sigma; 01000000 / 11000000 for base 7, -9.1 sigma the other way),
+which bias cannot produce. **15 stands as the limit for random semiprimes.**

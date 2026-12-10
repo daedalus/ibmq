@@ -93,3 +93,91 @@ def best_modmul(f: int, N: int, n: int, tries: int = 400, seed: int = 0):
             back |= ((z >> i) & 1) << o
         assert back ^ mask == (f * y) % N, (f, N, y)
     return best
+
+
+# ---------------------------------------------------------------------------
+# SAT-based synthesis (z3): cheapest MCX circuit for x -> f*x mod N on 0..N-1.
+# ---------------------------------------------------------------------------
+
+def mcx_library(n: int) -> list[tuple[tuple[int, ...], int]]:
+    """All positive-control MCX gates on n data wires."""
+    from itertools import combinations
+    gates = []
+    for target in range(n):
+        wires = [i for i in range(n) if i != target]
+        for k in range(n):
+            for ctrls in combinations(wires, k):
+                gates.append((tuple(ctrls), target))
+    return gates
+
+
+def sat_synthesize(mapping: dict[int, int], n: int, start: list, max_gates: int | None = None,
+                   timeout: int = 60000):
+    """Cheapest MCX circuit (by MCX_CZ cost with a counting-qubit control) that
+    maps every key of `mapping` to its value; other inputs are don't-cares.
+
+    Starts from the circuit `start` and repeatedly asks the solver for one
+    strictly cheaper, so a timeout still returns the best found. At most K
+    gates (default: len(start) + 2). Returns (gates, proven_optimal).
+    """
+    from z3 import And, Or, Xor, Bool, BoolVal, If, PbEq, Sum, Solver, sat, unsat
+
+    best = list(start)
+    assert all(apply(best, x) == y for x, y in mapping.items())
+    K = max_gates or len(best) + 2
+    library = mcx_library(n)
+    gate_costs = [MCX_CZ[len(c) + 1] for c, _ in library]
+
+    s = Solver()
+    s.set(timeout=timeout)
+    sel = [[Bool(f"g_{t}_{j}") for j in range(len(library))] for t in range(K)]
+    idle = [Bool(f"idle_{t}") for t in range(K)]
+    for t in range(K):                           # exactly one operation per slot
+        s.add(PbEq([(v, 1) for v in sel[t] + [idle[t]]], 1))
+    for t in range(K - 1):                       # symmetry breaking: idles at the end
+        s.add(Or(idle[t + 1] == False, idle[t]))  # noqa: E712
+    by_target = [[] for _ in range(n)]
+    for j, (ctrls, tgt) in enumerate(library):
+        by_target[tgt].append((j, ctrls))
+    for x, y in mapping.items():
+        cur = [BoolVal(bool((x >> b) & 1)) for b in range(n)]
+        for t in range(K):
+            nxt = [Bool(f"s_{x}_{t + 1}_{b}") for b in range(n)]
+            for tgt in range(n):
+                flip = Or([And(sel[t][j], *[cur[c] for c in ctrls])
+                           for j, ctrls in by_target[tgt]])
+                s.add(nxt[tgt] == Xor(cur[tgt], flip))
+            cur = nxt
+        for b in range(n):
+            s.add(cur[b] == BoolVal(bool((y >> b) & 1)))
+    total = Sum([If(sel[t][j], gate_costs[j], 0)
+                 for t in range(K) for j in range(len(library))])
+
+    while True:
+        s.push()
+        s.add(total <= cost(best) - 1)
+        res = s.check()
+        if res == sat:
+            m = s.model()
+            cand = [g for t in range(K) for j, g in enumerate(library)
+                    if m.eval(sel[t][j], model_completion=True)]
+            s.pop()
+            assert all(apply(cand, x) == y for x, y in mapping.items())
+            best = cand
+        else:
+            s.pop()
+            return best, res == unsat
+
+
+def sat_optimize_modmul(f: int, N: int, n: int, timeout: int = 60000, tries: int = 1500):
+    """best_modmul's X-mask / wire order / don't-care search, then SAT
+    optimisation of the gates inside that frame. Returns (cost, mask, order,
+    gates, proven_optimal), usable wherever best_modmul's result is."""
+    c0, mask, order, gates0 = best_modmul(f, N, n, tries=tries)
+    mapping = {relabel(y ^ mask, order): relabel(((f * y) % N) ^ mask, order) for y in range(N)}
+    gates, opt = sat_synthesize(mapping, n, gates0, timeout=timeout)
+    for y in range(N):                           # independent check in original frame
+        z = apply(gates, relabel(y ^ mask, order))
+        back = sum(((z >> i) & 1) << o for i, o in enumerate(order))
+        assert back ^ mask == (f * y) % N
+    return cost(gates), mask, order, gates, opt
