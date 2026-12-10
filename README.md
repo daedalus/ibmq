@@ -39,3 +39,24 @@ python hardware_shor15.py --sim       # ideal simulation only
 python hardware_shor15.py             # submit to the least-busy backend
 python hardware_shor15.py --job ID    # fetch results of a submitted job
 ```
+
+### Result on ibm_kingston (December 2026)
+
+4096 shots on the 156-qubit `ibm_kingston` (IBM Quantum open plan). The job
+waited about 3 hours in the queue and used 3 seconds of hardware time.
+
+| Measured | Phase | Hardware | Ideal simulator |
+|----------|-------|----------|-----------------|
+| 000      | 0     | 25.1%    | 24.5%           |
+| 100      | 1/2   | 23.8%    | 25.3%           |
+| 010      | 1/4   | 23.0%    | 25.0%           |
+| 110      | 3/4   | 22.8%    | 25.2%           |
+| 001, 011, 101, 111 (noise) | 1/8, 3/8, 5/8, 7/8 | 5.2% total | 0% |
+
+94.8% of shots landed on a multiple of 1/4 (ideal 100%, pure noise 50%).
+Phases 1/4 and 3/4 give order r = 4, so 7^2 mod 15 = 4 and
+gcd(4 - 1, 15) = 3, gcd(4 + 1, 15) = 5: **15 = 3 x 5**.
+
+The circuit relies on knowing in advance how multiplying by 7 and 4 mod 15
+permutes the work qubits, as do all small hardware demonstrations of Shor's
+algorithm.
