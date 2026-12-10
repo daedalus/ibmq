@@ -126,3 +126,25 @@ counting qubits hurt. This is not evidence that a 39-digit number of
 unknown structure, let alone an RSA key, could be factored on today's
 hardware: the general circuit for N = 21 already needs about 16,000
 two-qubit gates.
+
+## Random semiprimes, no shortcuts (December 2026)
+
+`hardware_random.py bits` picks a random semiprime of that size and a random
+base, and builds each controlled U^(2^j) as the full permutation
+y -> a^(2^j) y mod N on every register value, synthesised into
+multi-controlled X gates (transformation-based synthesis, checked exhaustively
+for N = 15..91 and every base). It uses t = 2n counting qubits and claims
+factors only at >= 5 sigma above uniform noise, with r taken from the
+measured shots.
+
+| Step | N, base | Two-qubit gates | Shots revealing r (ideal / noise) | Above noise | Result |
+|------|---------|-----------------|-----------------------------------|-------------|--------|
+| 4 bits | 15, a = 11 | 922 | 42.0% (50.1% / 33.2%) | 11.9 sigma | 15 = 5 x 3 |
+| 5 bits | 21, a = 5  | 19,487 | 8.8% (33.1% / 7.8%) | 2.3 sigma | noise only |
+
+So without shortcuts, today's hardware stops at **15**. The random base 11 for
+15 happened to have order 2, the easiest case. For 21, a = 5 would also have
+failed on a perfect machine (5^3 = -1 mod 21), but no base helps: with fewer
+counting qubits most bases still need 6,000-12,000 two-qubit gates, and the only
+cheap ones (8, 13, 20) are cheap because their order is 2; choosing them for
+that reason would be the shortcut this test rules out.
