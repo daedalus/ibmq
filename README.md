@@ -121,12 +121,35 @@ reveals the whole order, so `hardware_mersenne.py` combines shots the standard
 way: it ranks continued-fraction denominators by how far they exceed their
 pure-noise share and takes the smallest lcm of two that satisfies 2^L = 1 mod N
 (on synthetic data this recovers r = 132 or 134 with only 25% of shots carrying
-signal, and finds nothing in pure noise). Every such m that fits on the chip
-needs over 1,000 controlled swaps; the most noise-tolerant (m = 132, t = 9) and
-the next size up (m = 134, t = 9) both kept 0% of the ideal signal, against 39%
-for m = 128 at 34,132 gates. Between about 34,000 and 50,000 two-qubit gates the
-hardware falls off a cliff, so **2^128 - 1 is the largest number of this family
-that ibm_kingston can factor.**
+signal, and finds nothing in pure noise).
+
+Every m from 129 to 156 is accounted for:
+
+* **Odd m** (129, 131, ..., 155): 2 has odd order m, so the gcd step cannot give
+  factors with base 2. The only other bases that keep multiplication a bit
+  rotation are -2^k, and for those a^(r/2) = -1 mod N, which also fails.
+* **Even m with no workable counting register**: 136 (checked t <= 10),
+  148, 150, 152, 154, 156: the order cannot be recovered even from ideal,
+  noise-free samples with the qubits left on the chip.
+* **Even m that work on a perfect machine, all run on ibm_kingston**:
+
+| m   | t  | Qubits | Two-qubit gates | Signal above noise | Result |
+|-----|----|--------|-----------------|--------------------|--------|
+| 128 | 8  | 136 | 34,132 | 14.4 sigma | **factored** |
+| 130 | 9  | 139 | 47,983 | 1.0 sigma  | noise only |
+| 132 | 9  | 141 | 50,425 | 0.0 sigma  | noise only |
+| 134 | 9  | 143 | 53,559 | -0.5 sigma | noise only |
+| 138 | 9  | 147 | 57,393 | 1.0 sigma  | noise only |
+| 140 | 8  | 148 | 51,352 | no valid order | noise only |
+| 142 | 9  | 151 | 60,595 | 2.0 sigma  | noise only |
+| 144 | 12 | 156 | 81,824 | -2.3 sigma | noise only |
+| 146 | 10 | 156 | 71,449 | no valid order | noise only |
+
+Every viable size above 128 needs at least 47,983 two-qubit gates, and the
+hardware keeps none of the signal there (m = 128 kept 39% at 34,132). So
+**2^128 - 1 is the largest number of the form 2^m - 1 that ibm_kingston can
+factor with base 2.** This is the largest result of this project; for a
+random semiprime with no shortcuts the limit is 15 (see below).
 
 **What this does and does not show.** The hardware genuinely performed phase
 estimation of a modular-multiplication operator acting on up to 128 qubits,
