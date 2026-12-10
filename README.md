@@ -84,3 +84,45 @@ k/3 are not exact in 3 binary digits, so the ideal distribution is spread
 out and r is read from continued-fraction convergents (3/8 -> 1/3, 5/8 -> 2/3).
 Since r = 3 is odd and 4 = 2^2, the order of 2 is 6, and 2^3 = 8 gives
 gcd(7, 21) = 7, gcd(9, 21) = 3: **21 = 3 x 7**.
+
+## Pushing the size: N = 2^m - 1 on ibm_kingston (December 2026)
+
+`hardware_mersenne.py m` factors N = 2^m - 1 with base 2. Modulo 2^m - 1,
+multiplying by 2^s is a cyclic rotation of the m bits, so each controlled
+modular multiplication is a set of controlled swaps that is correct for
+*every* m-bit value in the register (checked exhaustively for m = 4, 6, 8).
+Unlike `hardware_shor21.py`, nothing is an index into a precomputed list.
+Factors come only from the standard post-processing, and are only claimed
+when the share of shots revealing the order is at least 5 standard
+deviations above what uniform noise gives: with noise some outcomes still
+yield r = m, and 2^m = 1 mod N would pass the classical check.
+
+All runs: 4096 shots on ibm_kingston, empty queue, 3-9 s of hardware time each.
+
+| m   | N (digits) | Qubits | Two-qubit gates | Shots revealing r (ideal / noise) | Above noise | Result |
+|-----|-----------|--------|-----------------|-----------------------------------|-------------|--------|
+| 8   | 255 (3)   | 12     | 298             | 42.7% (50% / 25%)                 | 26 sigma    | 15 x 17 |
+| 16  | 65535 (5) | 21     | 1,018           | 44.5% (50% / 25%)                 | 29 sigma    | 255 x 257 |
+| 32  | 4294967295 (10) | 38 | 3,559         | 40.6% (50% / 25%)                 | 23 sigma    | 65535 x 65537 |
+| 64  | 2^64 - 1 (20) | 71  | 10,697          | 36.2% (50% / 25%)                 | 16.5 sigma  | (2^32 - 1) x (2^32 + 1) |
+| 128 | 2^128 - 1 (39) | 136 | 34,132         | 34.7% (50% / 25%)                 | 14.4 sigma  | (2^64 - 1) x (2^64 + 1) |
+| 144 | 2^144 - 1 (44) | 156 | 81,824         | 0.1% (8.0% / 0.3%)                | none        | failed: noise only |
+
+**Largest number factored: 2^128 - 1 = 340282366920938463463374607431768211455
+= 18446744073709551615 x 18446744073709551617**, on 136 of the chip's 156 qubits.
+m = 256 would need 265 qubits. When m is not a power of two the phases k/m are
+inexact and need many more counting qubits; m = 144 used all 156 qubits and
+81,824 two-qubit gates and the signal was gone.
+
+**What this does and does not show.** The hardware genuinely performed phase
+estimation of a modular-multiplication operator acting on up to 128 qubits,
+and the measured phases gave the factors. But these numbers are the easiest
+possible case for Shor's algorithm: 2 has order m mod 2^m - 1 by construction,
+which is why multiplication is just a bit rotation, and anyone can factor
+2^m - 1 by hand as (2^(m/2) - 1)(2^(m/2) + 1). The runs also tolerate noise
+unusually well, because a bit-flip error in the work register produces
+another value with the same rotation period, so only errors that reach the
+counting qubits hurt. This is not evidence that a 39-digit number of
+unknown structure, let alone an RSA key, could be factored on today's
+hardware: the general circuit for N = 21 already needs about 16,000
+two-qubit gates.
