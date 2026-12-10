@@ -148,3 +148,20 @@ failed on a perfect machine (5^3 = -1 mod 21), but no base helps: with fewer
 counting qubits most bases still need 6,000-12,000 two-qubit gates, and the only
 cheap ones (8, 13, 20) are cheap because their order is 2; choosing them for
 that reason would be the shortcut this test rules out.
+
+**Pushing 21 further** (`--optimized --t 5 --suppress`), still without shortcuts:
+`modmul_synth.py` searches over don't-cares for register values >= N, X-masks
+and wire relabellings for the cheapest correct circuit; spare qubits serve as
+scratch space for the multi-controlled gates (a 5-control X drops from 80 to 24
+CZs); t = 5 counting qubits still gives a clear ideal signal (22.9% vs 6.2%
+noise); and dynamical decoupling plus gate twirling run on the hardware.
+
+| Version of N = 21 circuit | Two-qubit gates on ibm_kingston | Signal above noise |
+|---------------------------|--------------------------------|--------------------|
+| plain synthesis, t = 10, a = 5 | 19,487 | 2.3 sigma (hardware) |
+| optimised, t = 5, a = 17 | 4,428 | 0.4 sigma (noise model), 0.1 sigma (hardware, with suppression) |
+
+A 4.4x reduction is not enough: N = 15 was already noisy at 922. (Base 17 would
+also have failed the last step, as 17^3 = -1 mod 21, so a full run would have
+needed yet another base.) Without shortcuts, **15 remains the limit** on this
+hardware.

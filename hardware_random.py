@@ -26,9 +26,11 @@ import os
 import random
 from fractions import Fraction
 
-from qiskit import QuantumCircuit, transpile
+from qiskit import QuantumCircuit, QuantumRegister, ClassicalRegister, transpile
 from qiskit.circuit.library import MCXGate, QFTGate
 from qiskit_aer import AerSimulator
+
+from modmul_synth import best_modmul
 
 
 def is_prime(p: int) -> bool:
@@ -85,16 +87,37 @@ def c_modmul(qc: QuantumCircuit, ctrl: int, w: list[int], factor: int, N: int) -
         qc.append(MCXGate(len(ctrls) + 1), qubits)
 
 
-def circuit(N: int, a: int, t: int) -> QuantumCircuit:
+def c_modmul_opt(qc: QuantumCircuit, ctrl, w: list, factor: int, N: int, seed: int) -> None:
+    """Like c_modmul, but uses the cheapest circuit found by modmul_synth (don't-cares
+    for values >= N, X-mask, wire relabelling). Correct on every value 0..N-1."""
+    if factor == 1:
+        return
+    _, mask, order, gates = best_modmul(factor, N, len(w), tries=1500, seed=seed)
+    flips = [w[b] for b in range(len(w)) if (mask >> b) & 1]
+    if flips:
+        qc.x(flips)
+    for ctrls, tgt in gates:
+        qc.append(MCXGate(len(ctrls) + 1), [ctrl] + [w[order[c]] for c in ctrls] + [w[order[tgt]]])
+    if flips:
+        qc.x(flips)
+
+
+def circuit(N: int, a: int, t: int, optimized: bool = False) -> QuantumCircuit:
     n = N.bit_length()
-    qc = QuantumCircuit(t + n, t)
-    w = list(range(t, t + n))
-    qc.h(range(t))
-    qc.x(w[0])                                   # work register = |1>
+    cnt, work = QuantumRegister(t, "count"), QuantumRegister(n, "work")
+    regs = [cnt, work]
+    if optimized:                                # clean scratch qubits for the MCX gates
+        regs.append(QuantumRegister(max(n - 1, 1), "anc"))
+    qc = QuantumCircuit(*regs, ClassicalRegister(t, "c"))
+    qc.h(cnt)
+    qc.x(work[0])                                # work register = |1>
     for j in range(t):
-        c_modmul(qc, j, w, pow(a, 2**j, N), N)
-    qc.compose(QFTGate(t).definition.inverse(), qubits=range(t), inplace=True)
-    qc.measure(range(t), range(t))
+        if optimized:
+            c_modmul_opt(qc, cnt[j], list(work), pow(a, 2**j, N), N, seed=j)
+        else:
+            c_modmul(qc, cnt[j], list(work), pow(a, 2**j, N), N)
+    qc.compose(QFTGate(t).definition.inverse(), qubits=cnt, inplace=True)
+    qc.measure(cnt, qc.clbits)
     return qc
 
 
@@ -169,18 +192,23 @@ def main() -> None:
     ap.add_argument("--job", help="fetch results of an existing job id")
     ap.add_argument("--backend", help="backend name (default: least busy)")
     ap.add_argument("--shots", type=int, default=4096)
+    ap.add_argument("--t", type=int, help="counting qubits (default 2n)")
+    ap.add_argument("--optimized", action="store_true",
+                    help="search for cheaper modular multiplication + scratch qubits")
+    ap.add_argument("--suppress", action="store_true",
+                    help="dynamical decoupling + gate twirling on hardware")
     args = ap.parse_args()
 
     rng = random.Random(args.seed if args.seed is not None else os.urandom(8))
     N = args.N or random_semiprime(args.bits, rng)
     a = args.a or rng.choice([x for x in range(2, N - 1) if math.gcd(x, N) == 1])
     n = N.bit_length()
-    t = 2 * n
-    qc = circuit(N, a, t)
+    t = args.t or 2 * n
+    qc = circuit(N, a, t, args.optimized)
     print(f"N = {N} ({n} bits), a = {a}: {t} counting + {n} work qubits, "
           f"{sum(1 for i in qc.data if i.operation.name == 'mcx')} multi-controlled X gates",
           flush=True)
-    ideal_counts = AerSimulator().run(qc, shots=200_000).result().get_counts()
+    ideal_counts = AerSimulator(method="statevector").run(qc, shots=200_000).result().get_counts()
     ideal = {int(b, 2): c / 200_000 for b, c in ideal_counts.items()}
     print("Ideal simulation:")
     analyse(AerSimulator().run(qc, shots=args.shots).result().get_counts(), N, a, t, ideal)
@@ -197,7 +225,8 @@ def main() -> None:
     else:
         backend = (service.backend(args.backend) if args.backend
                    else service.least_busy(operational=True, simulator=False))
-        isa = transpile(qc, backend, optimization_level=3, seed_transpiler=1)
+        isa = transpile(qc, backend, optimization_level=3, seed_transpiler=1,
+                        qubits_initially_zero=True)
         print(f"\nCompiled for {backend.name}: depth {isa.depth()}, "
               f"{isa.num_nonlocal_gates()} two-qubit gates", flush=True)
         if args.sim:
@@ -205,7 +234,12 @@ def main() -> None:
             noisy = AerSimulator.from_backend(backend)
             analyse(noisy.run(isa, shots=args.shots).result().get_counts(), N, a, t, ideal)
             return
-        job = SamplerV2(mode=backend).run([isa], shots=args.shots)
+        sampler = SamplerV2(mode=backend)
+        if args.suppress:
+            sampler.options.dynamical_decoupling.enable = True
+            sampler.options.dynamical_decoupling.sequence_type = "XpXm"
+            sampler.options.twirling.enable_gates = True
+        job = sampler.run([isa], shots=args.shots)
         print(f"Submitted job {job.job_id()} ({backend.status().pending_jobs} jobs queued)",
               flush=True)
     result = job.result()
