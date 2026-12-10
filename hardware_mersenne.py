@@ -89,20 +89,91 @@ def factors_from(r: int, N: int):
 
 def ideal_distribution(m: int, t: int) -> dict[int, float]:
     """Exact QPE output distribution: eigenphases k/m, k = 0..m-1, equally likely."""
-    dist = {}
-    for k in range(m):
-        phi = k / m
-        for x in range(2**t):
-            d = phi - x / 2**t
-            if abs(math.sin(math.pi * d)) < 1e-12:
-                p = 1.0
-            else:
-                p = (math.sin(math.pi * 2**t * d) / (2**t * math.sin(math.pi * d))) ** 2
-            dist[x] = dist.get(x, 0) + p / m
-    return dist
+    import numpy as np
+    x = np.arange(2**t)[:, None] / 2**t
+    d = np.arange(m)[None, :] / m - x
+    s = np.sin(np.pi * d)
+    small = np.abs(s) < 1e-12
+    p = np.where(small, 1.0, (np.sin(np.pi * 2**t * d) / np.where(small, 1, 2**t * s)) ** 2)
+    return dict(enumerate(p.mean(axis=1)))
+
+
+def denominators(x: int, t: int) -> set[int]:
+    """All continued-fraction convergent denominators (> 1) of x / 2^t."""
+    frac, cf = Fraction(x, 2**t), []
+    while True:
+        a = math.floor(frac)
+        cf.append(a)
+        if frac == a:
+            break
+        frac = 1 / (frac - a)
+    out = set()
+    for k in range(1, len(cf) + 1):
+        conv = Fraction(cf[k - 1])
+        for c in reversed(cf[: k - 1]):
+            conv = c + 1 / conv
+        if conv.denominator > 1:
+            out.add(conv.denominator)
+    return out
+
+
+def analyse_lcm(counts: dict[str, int], m: int, t: int, N: int) -> None:
+    """Post-processing when m is not a power of two: one shot rarely reveals the
+    whole order, so combine shots. Denominators are tallied over all shots; the
+    order is the smallest lcm of two frequent denominators L with 2^L = 1 mod N.
+    Nothing here uses m: it only labels the printout and the ideal comparison."""
+    shots = sum(counts.values())
+    emp = {int(b, 2): c / shots for b, c in counts.items()}
+    dens = {x: denominators(x, t) for x in range(2**t)}
+    tally = {}
+    for x, v in emp.items():
+        for d in dens[x]:
+            tally[d] = tally.get(d, 0) + v
+    base = {}                                    # share each denominator gets from pure noise
+    for x in range(2**t):
+        for d in dens[x]:
+            base[d] = base.get(d, 0) + 1 / 2**t
+    excess = {d: (tally[d] - base[d]) / math.sqrt(base[d] * (1 - base[d]) / shots + 1e-12)
+              for d in tally}                    # standard deviations above noise
+    top = sorted(tally, key=excess.get, reverse=True)[:20]
+    cands = sorted((math.lcm(a, b), a, b) for a in top for b in top
+                   if pow(2, math.lcm(a, b), N) == 1)
+    if not cands:
+        print("  No combination of measured denominators gives a valid order.")
+        return
+    r, d1, d2 = cands[0]
+    q = r
+    while q % 2 == 0:
+        q //= 2
+    # Signal test on the hard part, the odd factor q of r: share of shots with a
+    # denominator that is a multiple of q and divides r, against uniform noise.
+    hit = {x for x in range(2**t) if any(d % q == 0 and r % d == 0 for d in dens[x])}
+    ideal = ideal_distribution(m, t)
+    p = sum(v for x, v in emp.items() if x in hit)
+    p0 = len(hit) / 2**t
+    pi = sum(ideal[x] for x in hit)
+    if 0 < p0 < 1:
+        z = (p - p0) / math.sqrt(p0 * (1 - p0) / shots)
+    else:                                        # no single denominator holds q: test the
+        z = min(excess[d1], excess[d2])          # two that formed r, each against noise
+    print(f"  Order candidate from denominators {d1} ({excess[d1]:+.1f} sd) and "
+          f"{d2} ({excess[d2]:+.1f} sd)")
+    top5 = ", ".join(f"{d} ({excess[d]:+.0f} sd)" for d in top[:5])
+    print(f"  Denominators most above noise: {top5}")
+    print(f"  Smallest lcm of two of them with 2^L = 1 mod N: L = {r}")
+    print(f"  Shots revealing the odd part {q} of r: {p:.1%} (ideal {pi:.1%}, "
+          f"uniform noise {p0:.1%}); {z:.1f} standard deviations above noise")
+    if z < 5:
+        print("  Signal is not clearly above noise: no factoring claimed.")
+        return
+    f = factors_from(r, N)
+    print(f"  Order r = {r}; gcd(2^{r // 2} - 1, N) x gcd(2^{r // 2} + 1, N) "
+          f"= {f[0]} x {f[1]} = {N}" if f else f"  Order r = {r}; no factors")
 
 
 def analyse(counts: dict[str, int], m: int, t: int, N: int) -> None:
+    if m & (m - 1):                              # m not a power of two
+        return analyse_lcm(counts, m, t, N)
     shots = sum(counts.values())
     ideal = ideal_distribution(m, t)
     uniform = {x: 1 / 2**t for x in range(2**t)}
@@ -151,7 +222,7 @@ def main() -> None:
     t = args.t or math.ceil(math.log2(m)) + 1
     qc = circuit(m, t)
     print(f"N = 2^{m} - 1 = {N}, base 2, {t} counting + {m} work qubits")
-    if m + t <= 26:
+    if m + t <= 20:
         print("Ideal simulation:")
         analyse(AerSimulator().run(qc, shots=args.shots).result().get_counts(), m, t, N)
     if args.sim and not os.environ.get("IBM_QUANTUM_TOKEN"):

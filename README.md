@@ -106,6 +106,8 @@ All runs: 4096 shots on ibm_kingston, empty queue, 3-9 s of hardware time each.
 | 32  | 4294967295 (10) | 38 | 3,559         | 40.6% (50% / 25%)                 | 23 sigma    | 65535 x 65537 |
 | 64  | 2^64 - 1 (20) | 71  | 10,697          | 36.2% (50% / 25%)                 | 16.5 sigma  | (2^32 - 1) x (2^32 + 1) |
 | 128 | 2^128 - 1 (39) | 136 | 34,132         | 34.7% (50% / 25%)                 | 14.4 sigma  | (2^64 - 1) x (2^64 + 1) |
+| 132 | 2^132 - 1 (40) | 141 | 50,425         | 3.1% (11.4% / 3.1%), odd part 33  | none        | failed: noise only |
+| 134 | 2^134 - 1 (41) | 143 | 53,559         | 1.9% (7.5% / 2.0%), odd part 67   | none        | failed: noise only |
 | 144 | 2^144 - 1 (44) | 156 | 81,824         | 0.1% (8.0% / 0.3%)                | none        | failed: noise only |
 
 **Largest number factored: 2^128 - 1 = 340282366920938463463374607431768211455
@@ -113,6 +115,18 @@ All runs: 4096 shots on ibm_kingston, empty queue, 3-9 s of hardware time each.
 m = 256 would need 265 qubits. When m is not a power of two the phases k/m are
 inexact and need many more counting qubits; m = 144 used all 156 qubits and
 81,824 two-qubit gates and the signal was gone.
+
+For m between 128 and 156 that is not a power of two, a single shot rarely
+reveals the whole order, so `hardware_mersenne.py` combines shots the standard
+way: it ranks continued-fraction denominators by how far they exceed their
+pure-noise share and takes the smallest lcm of two that satisfies 2^L = 1 mod N
+(on synthetic data this recovers r = 132 or 134 with only 25% of shots carrying
+signal, and finds nothing in pure noise). Every such m that fits on the chip
+needs over 1,000 controlled swaps; the most noise-tolerant (m = 132, t = 9) and
+the next size up (m = 134, t = 9) both kept 0% of the ideal signal, against 39%
+for m = 128 at 34,132 gates. Between about 34,000 and 50,000 two-qubit gates the
+hardware falls off a cliff, so **2^128 - 1 is the largest number of this family
+that ibm_kingston can factor.**
 
 **What this does and does not show.** The hardware genuinely performed phase
 estimation of a modular-multiplication operator acting on up to 128 qubits,
